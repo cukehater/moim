@@ -25,7 +25,7 @@ export function VoteBoard({ meetingId, options, allowMultiple, isAnonymous, myVo
   // 갱신으로 사라진 후보 날짜는 선택에서 제외 (숨은 id가 남아 제출이 계속 거부되지 않게)
   const selected = picked.filter((id) => options.some((o) => o.id === id))
   const [name, setName] = useState(myVote?.name ?? '')
-  const [nameDialog, setNameDialog] = useState<{ onNamed?: () => void; error?: string } | null>(null)
+  const [nameDialog, setNameDialog] = useState<{ onNamed?: () => void; error?: string; claim?: boolean } | null>(null)
   const [success, setSuccess] = useState({ open: false, title: '', dates: [] as string[] })
   const [pending, startTransition] = useTransition()
   const listRef = useRef<HTMLDivElement>(null)
@@ -58,9 +58,19 @@ export function VoteBoard({ meetingId, options, allowMultiple, isAnonymous, myVo
         return setSuccess({ open: true, title: myVote ? '투표를 수정했어요' : '투표했어요', dates: dateLabels(selected) })
       }
       const nameError = r.fieldErrors?.name?.[0]
-      if (nameError) return setNameDialog({ error: nameError })
+      // 이름 형식은 이름 창에서 미리 걸러서, 아직 투표 안 한 사람의 이름 에러는 사실상 '이미 사용 중' → 이어받기 제안
+      if (nameError) return setNameDialog({ error: nameError, claim: !myVote })
       toast.error(r.message ?? '투표하지 못했어요')
     })
+
+  // 다른 브라우저에서 같은 이름으로 낸 투표를 가져와 지금 고른 날짜로 수정
+  const claim = async () => {
+    const r = await submitVote(meetingId, { optionIds: selected, name, claim: true })
+    if (!r.ok) return r.fieldErrors?.name?.[0] ?? r.message ?? '투표를 수정하지 못했어요'
+    setNameDialog(null)
+    setReturning(false)
+    setSuccess({ open: true, title: '투표를 수정했어요', dates: dateLabels(selected) })
+  }
 
   const ctaLabel = pending
     ? '투표 중…'
@@ -154,6 +164,7 @@ export function VoteBoard({ meetingId, options, allowMultiple, isAnonymous, myVo
         onOpenChange={(open) => !open && setNameDialog(null)}
         defaultName={name}
         serverError={nameDialog?.error}
+        onClaim={nameDialog?.claim ? claim : undefined}
         onConfirm={async (n) => {
           // 이미 투표했으면 이름만 바로 저장 (모든 날짜에 반영)
           if (myVote && n !== myVote.name) {

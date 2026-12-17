@@ -13,7 +13,7 @@ const NAME_TAKEN = '이미 사용 중인 이름이에요'
 
 export async function submitVote(
   meetingId: string,
-  input: { optionIds: string[]; name?: string },
+  input: { optionIds: string[]; name?: string; claim?: boolean },
 ): Promise<ActionResult> {
   const meeting = await getMeeting(meetingId)
   if (!meeting) return { ok: false, message: '모임을 찾을 수 없어요' }
@@ -39,23 +39,27 @@ export async function submitVote(
   }
 
   const token = await ensureVoterToken()
+  const [existing] = await db
+    .select({ id: votes.id })
+    .from(votes)
+    .where(and(eq(votes.meetingId, meetingId), eq(votes.voterToken, token)))
+
+  let claimedId: string | undefined
   if (name) {
     const [taken] = await db
       .select({ id: votes.id })
       .from(votes)
       .where(and(eq(votes.meetingId, meetingId), eq(votes.name, name), ne(votes.voterToken, token)))
-    if (taken) return { ok: false, fieldErrors: { name: [NAME_TAKEN] } }
+    // 이어받기: 다른 브라우저에서 같은 이름으로 낸 투표를 이 브라우저로 가져옴. 이 브라우저에 투표가 없을 때만
+    // shortcut: 이름만 맞으면 넘어가 사칭은 못 막음. 문제가 되면 PIN 확인 추가
+    if (taken && !(input.claim && !existing)) return { ok: false, fieldErrors: { name: [NAME_TAKEN] } }
+    claimedId = taken?.id
   }
-
-  const [existing] = await db
-    .select({ id: votes.id })
-    .from(votes)
-    .where(and(eq(votes.meetingId, meetingId), eq(votes.voterToken, token)))
-  const voteId = existing?.id ?? createId()
+  const voteId = claimedId ?? existing?.id ?? createId()
 
   try {
     // neon-http는 대화형 트랜잭션이 없어 batch(단일 트랜잭션)로 upsert → 선택 전량 교체
-    await db.batch([
+    const upsert = [
       db
         .insert(votes)
         .values({ id: voteId, meetingId, voterToken: token, name })
@@ -66,7 +70,11 @@ export async function submitVote(
         }),
       db.delete(voteSelections).where(eq(voteSelections.voteId, voteId)),
       db.insert(voteSelections).values(optionIds.map((optionId) => ({ voteId, optionId }))),
-    ])
+    ] as const
+    // 이어받기면 먼저 그 투표의 주인을 이 브라우저로 바꿔 위 upsert가 그 행을 갱신하게
+    await db.batch(
+      claimedId ? [db.update(votes).set({ voterToken: token }).where(eq(votes.id, claimedId)), ...upsert] : upsert,
+    )
   } catch (e) {
     // 동시 제출로 이름 중복 검사를 통과한 경우
     if (String((e as { cause?: unknown }).cause ?? e).includes('votes_meeting_id_name_unique')) {

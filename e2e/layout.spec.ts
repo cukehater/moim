@@ -41,6 +41,9 @@ async function findBreaks(page: Page) {
       if (!el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue
       // sr-only(1px 잘라 숨김)는 화면에 안 보임
       if (el.getBoundingClientRect().width <= 1) continue
+      // 대시보드 목록엔 테스트가 넣지 않은 실제 모임도 섞임: [E2E] 카드만 검사
+      const card = el.closest('a:has(h2)')?.querySelector('h2')?.textContent?.trim()
+      if (card !== undefined && !card.startsWith('[E2E]')) continue
       const s = getComputedStyle(el)
       const label = `<${el.tagName.toLowerCase()}${el.className && typeof el.className === 'string' ? `.${el.className.split(' ')[0]}` : ''}> "${el.textContent?.trim().slice(0, 30)}"`
       const clipsX = ['hidden', 'clip'].includes(s.overflowX)
@@ -147,7 +150,6 @@ for (const width of WIDTHS) {
       await page.getByRole('button', { name: /투표하기/ }).click()
       await checkModal(page, '투표했어요')
       await expectIntact(page, '투표 후 (취소·수정 하단 바)')
-      await checkModal(page, '어떤 앱으로 장소를 볼까요?', () => page.getByRole('button', { name: '강남역' }).click())
       await checkModal(page, /· \d+명/, () => page.getByRole('button', { name: /투표자 \d+명 보기/ }).first().click())
       await checkModal(page, '투표를 취소할까요?', () => page.getByRole('button', { name: '투표 취소' }).click())
 
@@ -215,6 +217,7 @@ for (const width of WIDTHS) {
         const id = key('amodal')
         await seedMeeting({ id, closed: true, ...BUSY })
         await page.goto(`/dashboard/${id}`)
+        await checkModal(page, '어떤 앱으로 장소를 볼까요?', () => page.getByRole('button', { name: '강남역' }).click())
         await checkModal(page, /· \d+명/, () => page.getByRole('button', { name: /투표자 \d+명 보기/ }).first().click())
         // 투표 삭제는 투표자 시트 안에서
         await page.getByRole('button', { name: /투표자 \d+명 보기/ }).first().click()

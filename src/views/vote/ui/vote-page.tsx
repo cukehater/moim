@@ -1,4 +1,4 @@
-import { CalendarCheck, Clock, type LucideIcon, MapPin, UserRound } from 'lucide-react'
+import { CalendarCheck, Clock, type LucideIcon, UserRound } from 'lucide-react'
 import { notFound } from 'next/navigation'
 import { type ReactNode, Suspense } from 'react'
 import { canSeeResults, getMeetingStatus, resolveConfirmation } from '@/entities/meeting'
@@ -7,9 +7,8 @@ import { getMyVote, getTallies } from '@/entities/vote/index.server'
 import { StatusOverlay } from '@/widgets/status-overlay'
 import { OptionList, VoteBoard, type VoteOption } from '@/widgets/vote-board'
 import { dayParts, formatDateTime, formatDday, formatRemaining } from '@/shared/lib'
+import { CopyLinkButton } from '@/shared/ui/copy-link-button'
 import { DdayBadge } from '@/shared/ui/dday-badge'
-import { MapLink } from '@/shared/ui/map-link'
-import { PageHeader } from '@/shared/ui/page-header'
 import { getVoterToken } from '@/shared/lib/voter-token'
 import { Thumbnail } from '@/shared/ui/thumbnail'
 
@@ -52,13 +51,6 @@ async function Vote({ params }: Pick<PageProps<'/m/[id]'>, 'params'>) {
 
   return (
     <>
-      <PageHeader
-        heading={false}
-        title={
-          // eslint-disable-next-line @next/next/no-img-element -- 정적 SVG 로고
-          <img src="/logo.svg" alt="MOIM" width={316} height={100} className="h-4.5 w-auto" />
-        }
-      />
       {/* 노션 페이지 커버: 사진은 화면 폭 꽉 채움, 없으면 생략 */}
       {meeting.thumbnailId && (
         <Thumbnail
@@ -77,11 +69,6 @@ async function Vote({ params }: Pick<PageProps<'/m/[id]'>, 'params'>) {
             <Property icon={UserRound} label="모임장">
               {meeting.host}
             </Property>
-            {meeting.location && (
-              <Property icon={MapPin} label="장소">
-                <MapLink location={meeting.location} naverMapUrl={meeting.naverMapUrl} kakaoMapUrl={meeting.kakaoMapUrl} />
-              </Property>
-            )}
             {/* 확정 안내를 닫은 뒤에도 답이 보이게 */}
             {confirmedParts && (
               <Property icon={CalendarCheck} label="확정">
@@ -104,6 +91,7 @@ async function Vote({ params }: Pick<PageProps<'/m/[id]'>, 'params'>) {
               {meeting.description}
             </p>
           )}
+          <CopyLinkButton path={`/m/${id}`} shareTitle={meeting.title} variant="secondary" className="mt-4 w-full" />
         </div>
 
         <section className="px-5 pt-7">
@@ -145,7 +133,6 @@ async function Vote({ params }: Pick<PageProps<'/m/[id]'>, 'params'>) {
             title="최종 날짜가 정해졌어요"
             highlight={`${confirmedParts.label} (${confirmedParts.weekday})`}
             badge={confirmed && formatDday(confirmed.date, now)}
-            description={meeting.location ?? undefined}
             dismissible
           />
         ) : (
@@ -169,7 +156,7 @@ function Property({ icon: Icon, label, children }: { icon: LucideIcon; label: st
 
 function VoteSkeleton() {
   return (
-    <div aria-busy className="animate-pulse pt-13">
+    <div aria-busy className="animate-pulse">
       <div className="aspect-[40/21] w-full bg-gray-100" />
       <div className="mx-5 mt-6 h-7 w-2/3 rounded-md bg-gray-100" />
       <div className="mx-5 mt-5 h-20 w-1/2 rounded-md bg-gray-100" />

@@ -73,6 +73,34 @@ test.describe('투표 페이지', () => {
     await expect(page.getByText('영희2님으로 투표해요')).toBeVisible()
   })
 
+  test('다른 브라우저에서 같은 이름으로 오면 그 투표를 이어받아 수정', async ({ page, context }) => {
+    const id = `${PREFIX}vote-claim`
+    const seed = await seedMeeting({ id, votes: [['영희', [0]], ['민수', [1]]] })
+    await page.goto(`/m/${id}`)
+    await page.getByRole('checkbox', { name: /1월 16일/ }).click()
+    await page.getByRole('textbox', { name: '이름' }).fill('영희')
+    await page.getByRole('button', { name: '확인' }).click()
+    await page.getByRole('button', { name: /투표하기/ }).click()
+
+    await expect(page.getByText('이미 사용 중인 이름이에요')).toBeVisible()
+    await page.getByRole('button', { name: '제가 투표했어요 · 이어서 수정' }).click()
+    const done = page.getByRole('dialog', { name: '투표를 수정했어요' })
+    await expect(done.getByText('1월 16일 (토)')).toBeVisible()
+
+    // 이 브라우저가 영희의 투표 주인: 다시 오면 고친 날짜로 안내
+    await page.reload()
+    const again = page.getByRole('dialog', { name: '영희님은 이미 투표했어요' })
+    await expect(again.getByText('1월 16일 (토)')).toBeVisible()
+    await expect(again.getByText('1월 9일 (토)')).toHaveCount(0)
+
+    // 원래 브라우저(영희의 옛 토큰)는 더는 주인이 아님
+    await context.clearCookies()
+    await context.addCookies([voterCookie(seed.voterToken(0))])
+    await page.goto(`/m/${id}`)
+    await expect(page.getByRole('button', { name: '날짜를 골라 주세요' })).toBeVisible()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  })
+
   test('투표자 시트에 날짜별 투표자 이름', async ({ page }) => {
     const id = `${PREFIX}vote3`
     await seedMeeting({ id, votes: [['영희', [0, 1]], ['민수', [1]], ['지은', [1]]] })
@@ -101,7 +129,7 @@ test.describe('투표 페이지', () => {
     await page.goto(`/m/${id}`)
 
     const notice = page.getByRole('dialog')
-    await expect(notice.getByText('최종 날짜가 정해졌어요')).toBeVisible()
+    await expect(notice.getByRole('heading', { name: '최종 날짜가 정해졌어요' })).toBeVisible()
     await expect(notice.getByText('1월 10일 (일)')).toBeVisible()
     await expect(notice.getByText(/^D-\d+$/)).toBeVisible()
 
@@ -167,7 +195,7 @@ test.describe('투표 페이지', () => {
     const html = await (await request.get(`/m/${id}`, { headers: { 'user-agent': 'kakaotalk-scrap/1.0' } })).text()
     const head = html.slice(0, html.indexOf('</head>'))
     expect(head).toContain('<meta property="og:title" content="[E2E] 공유 모임"/>')
-    expect(head).toMatch(/og:description" content="모임장님의 모임 · 강남역 · .+ 마감"/)
+    expect(head).toMatch(/og:description" content="모임장님의 모임 · .+ 마감"/)
     expect(head).toContain('og:image')
   })
 
