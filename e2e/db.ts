@@ -54,6 +54,14 @@ export async function seedMeeting({
   return { optionId: (i: number) => `${id}o${i}`, voterToken: (k: number) => `${id}-tok${k}` }
 }
 
+/** 모임의 투표 행: 이름·주인 토큰·고른 후보 id (이름순) */
+export async function getVotes(meetingId: string) {
+  const rows = await sql`select v.name, v.voter_token as token, coalesce(array_agg(s.option_id order by s.option_id) filter (where s.option_id is not null), '{}') as "optionIds"
+    from votes v left join vote_selections s on s.vote_id = v.id
+    where v.meeting_id = ${meetingId} group by v.id order by v.name`
+  return rows as { name: string; token: string; optionIds: string[] }[]
+}
+
 export async function getMeetingRow(id: string) {
   const [row] = await sql`select * from meetings where id = ${id}`
   return row

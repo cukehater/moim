@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test'
-import { deleteOption, PREFIX, seedMeeting } from './db'
+import { type BrowserContext, expect, type Page, test } from '@playwright/test'
+import { deleteOption, getVotes, PREFIX, seedMeeting } from './db'
 
 const voterCookie = (value: string) => ({ name: 'voterToken', value, domain: 'localhost', path: '/' })
 
@@ -213,5 +213,135 @@ test.describe('투표 페이지', () => {
     await page.goto(`/m/${PREFIX}nope`)
     await expect(page.getByText('모임을 찾을 수 없어요')).toBeVisible()
     await expect(page.locator('meta[name="robots"][content*="noindex"]').first()).toBeAttached()
+  })
+})
+
+test.describe('다른 브라우저에서 이어받은 투표', () => {
+  const day = (page: Page, label: string) => page.getByRole('checkbox', { name: new RegExp(label) })
+  const tokenOf = async (context: BrowserContext) => (await context.cookies()).find((c) => c.name === 'voterToken')!.value
+  // DB 정렬(collation)과 무관하게 이름 코드포인트 순
+  const votesOf = async (id: string) => (await getVotes(id)).sort((a, b) => (a.name < b.name ? -1 : 1))
+
+  /** 수정하기 → 완료 모달에 고른 날짜 확인 후 닫기 */
+  async function save(page: Page, dates: string[]) {
+    await page.getByRole('button', { name: '수정하기' }).click()
+    const done = page.getByRole('dialog', { name: '투표를 수정했어요' })
+    for (const d of dates) await expect(done.getByText(d)).toBeVisible()
+    await expect(done.locator('li')).toHaveCount(dates.length)
+    await done.getByRole('button', { name: '확인' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  }
+
+  /** 새 브라우저: 1월 16일을 골라 '영희'로 투표 → 이름 겹침 → 이어받기 */
+  async function claim(page: Page, id: string) {
+    await page.goto(`/m/${id}`)
+    await day(page, '1월 16일').click()
+    await page.getByRole('textbox', { name: '이름' }).fill('영희')
+    await page.getByRole('button', { name: '확인' }).click()
+    await page.getByRole('button', { name: /투표하기/ }).click()
+    await expect(page.getByText('이미 사용 중인 이름이에요')).toBeVisible()
+    await page.getByRole('button', { name: '제가 투표했어요 · 이어서 수정' }).click()
+    await page.getByRole('dialog', { name: '투표를 수정했어요' }).getByRole('button', { name: '확인' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  }
+
+  test('추가 선택·선택 해제·이름 변경·투표 취소가 이어받은 투표에 그대로 반영', async ({ page, context }) => {
+    const id = `${PREFIX}claim1`
+    const { optionId: o, voterToken } = await seedMeeting({ id, votes: [['영희', [0]], ['민수', [1]]] })
+    const minsu = { name: '민수', token: voterToken(1), optionIds: [o(1)] }
+
+    await claim(page, id)
+    const token = await tokenOf(context)
+    expect(token).not.toBe(voterToken(0))
+    expect(await votesOf(id)).toEqual([minsu, { name: '영희', token, optionIds: [o(2)] }])
+
+    // 새로고침 없이 바로 이어서: 이어받은 투표가 '내 투표'로 잡혀 수정 모드
+    await expect(page.getByRole('button', { name: '수정하기' })).toBeDisabled()
+    await expect(page.getByText('영희님으로 투표해요')).toBeVisible()
+
+    // 날짜 추가
+    await day(page, '1월 9일').click()
+    await save(page, ['1월 9일 (토)', '1월 16일 (토)'])
+    expect(await votesOf(id)).toEqual([minsu, { name: '영희', token, optionIds: [o(0), o(2)] }])
+
+    // 날짜 해제
+    await day(page, '1월 16일').click()
+    await save(page, ['1월 9일 (토)'])
+    expect(await votesOf(id)).toEqual([minsu, { name: '영희', token, optionIds: [o(0)] }])
+
+    // 다시 들어와도 이 브라우저가 주인
+    await page.reload()
+    const again = page.getByRole('dialog', { name: '영희님은 이미 투표했어요' })
+    await expect(again.getByText('1월 9일 (토)')).toBeVisible()
+    await expect(again.getByText('1월 16일 (토)')).toHaveCount(0)
+    await again.getByRole('button', { name: '수정할래요' }).click()
+    await expect(day(page, '1월 9일')).toBeChecked()
+    await expect(day(page, '1월 16일')).not.toBeChecked()
+
+    // 이름 변경
+    await page.getByRole('button', { name: '이름 변경' }).click()
+    await page.getByRole('textbox', { name: '이름' }).fill('영희B')
+    await page.getByRole('button', { name: '확인' }).click()
+    await expect(page.getByText('이름을 바꿨어요')).toBeVisible()
+    await expect(page.getByText('영희B님으로 투표해요')).toBeVisible()
+    expect(await votesOf(id)).toEqual([minsu, { name: '영희B', token, optionIds: [o(0)] }])
+
+    // 이미 투표한 사람은 남의 이름으로 바꾸거나 이어받지 못함
+    await page.getByRole('button', { name: '이름 변경' }).click()
+    await page.getByRole('textbox', { name: '이름' }).fill('민수')
+    await page.getByRole('button', { name: '확인' }).click()
+    await expect(page.getByText('이미 사용 중인 이름이에요')).toBeVisible()
+    await expect(page.getByRole('button', { name: /이어서 수정/ })).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    expect(await votesOf(id)).toEqual([minsu, { name: '영희B', token, optionIds: [o(0)] }])
+
+    // 투표 취소: 내 투표만 지워짐
+    await page.getByRole('button', { name: '투표 취소' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: '투표 취소' }).click()
+    await expect(page.getByText('투표를 취소했어요')).toBeVisible()
+    await expect(page.getByRole('button', { name: '날짜를 골라 주세요' })).toBeVisible()
+    expect(await votesOf(id)).toEqual([minsu])
+  })
+
+  test('원래 브라우저에 열려 있던 화면은 이어받은 투표를 바꾸거나 지우지 못함', async ({ page, context, browser, baseURL }) => {
+    const id = `${PREFIX}claim2`
+    const { optionId: o, voterToken } = await seedMeeting({ id, votes: [['영희', [0]], ['민수', [1]]] })
+
+    // 원래 브라우저: 영희로 투표한 화면을 열어 둔 채
+    const old = await browser.newContext({ baseURL })
+    await old.addCookies([voterCookie(voterToken(0))])
+    const oldPage = await old.newPage()
+    await oldPage.goto(`/m/${id}`)
+    await oldPage.getByRole('button', { name: '그대로 둘게요' }).click()
+
+    await claim(page, id)
+    const claimed = [
+      { name: '민수', token: voterToken(1), optionIds: [o(1)] },
+      { name: '영희', token: await tokenOf(context), optionIds: [o(2)] },
+    ]
+    expect(await votesOf(id)).toEqual(claimed)
+
+    // 날짜 수정: 이름이 이미 새 브라우저 것이라 막힘
+    await day(oldPage, '1월 10일').click()
+    await oldPage.getByRole('button', { name: '수정하기' }).click()
+    await expect(oldPage.getByText('이미 사용 중인 이름이에요')).toBeVisible()
+    await oldPage.keyboard.press('Escape')
+
+    // 이름 변경: 이 브라우저엔 투표가 없음
+    await oldPage.getByRole('button', { name: '이름 변경' }).click()
+    await oldPage.getByRole('textbox', { name: '이름' }).fill('영희2')
+    await oldPage.getByRole('button', { name: '확인' }).click()
+    await expect(oldPage.getByText('투표한 기록이 없어요')).toBeVisible()
+    await oldPage.keyboard.press('Escape')
+
+    // 투표 취소: 지울 내 투표가 없어 실패로 안내하고, 화면은 투표 안 한 상태로 갱신
+    await oldPage.getByRole('button', { name: '투표 취소' }).click()
+    await oldPage.getByRole('alertdialog').getByRole('button', { name: '투표 취소' }).click()
+    await expect(oldPage.getByText('투표한 기록이 없어요')).toBeVisible()
+    await expect(oldPage.getByText('투표를 취소했어요')).toHaveCount(0)
+    await expect(oldPage.getByRole('button', { name: '투표 취소' })).toHaveCount(0)
+
+    expect(await votesOf(id)).toEqual(claimed)
+    await old.close()
   })
 })
