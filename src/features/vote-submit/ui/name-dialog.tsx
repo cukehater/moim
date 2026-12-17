@@ -66,7 +66,7 @@ function NameForm({ defaultName, serverError, onConfirm, onClaim }: Omit<Props, 
           autoFocus
           className="text-input-safe"
           aria-label="이름"
-          placeholder="예: 홍길동, 마케팅팀 김철수"
+          placeholder="홍길동"
           aria-invalid={!!error}
           aria-describedby={error ? 'voter-name-error' : undefined}
           maxLength={20}
@@ -82,7 +82,7 @@ function NameForm({ defaultName, serverError, onConfirm, onClaim }: Omit<Props, 
       </div>
       {claimable && onClaim && (
         <div className="mt-4 flex flex-col gap-2 rounded-lg bg-gray-50 p-3">
-          <p className="text-caption text-gray-600">
+          <p className="text-center text-caption text-gray-600">
             다른 브라우저에서 이 이름으로 투표했다면, 지금 고른 날짜로 이어서 수정할 수 있어요.
           </p>
           <Button

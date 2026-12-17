@@ -1,19 +1,18 @@
 'use client'
 
 import { Check, Link2, Share2 } from 'lucide-react'
-import { type ComponentProps, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from './button'
 
 type Props = {
   path: string
   className?: string
-  variant?: ComponentProps<typeof Button>['variant']
   /** 주면 '공유하기': OS 공유창(navigator.share)을 띄우고, 지원 안 하면 링크 복사 */
   shareTitle?: string
 }
 
-export function CopyLinkButton({ path, className, variant, shareTitle }: Props) {
+export function CopyLinkButton({ path, className, shareTitle }: Props) {
   const [copied, setCopied] = useState(false)
   // 복사했다는 표시는 토스트 대신 버튼 자리에서 잠깐만
   useEffect(() => {
@@ -41,7 +40,7 @@ export function CopyLinkButton({ path, className, variant, shareTitle }: Props) 
     }
   }
   return (
-    <Button type="button" variant={variant} onClick={copy} className={className}>
+    <Button type="button" onClick={copy} className={className}>
       {/* key로 바뀔 때마다 아이콘이 톡 튀어나옴 */}
       <span key={String(copied)} className="flex items-center gap-1.5 animate-in fade-in zoom-in-90 duration-200">
         {copied ? <Check strokeWidth={3} aria-hidden /> : shareTitle ? <Share2 aria-hidden /> : <Link2 aria-hidden />}

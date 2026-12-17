@@ -91,7 +91,7 @@ async function Vote({ params }: Pick<PageProps<'/m/[id]'>, 'params'>) {
               {meeting.description}
             </p>
           )}
-          <CopyLinkButton path={`/m/${id}`} shareTitle={meeting.title} variant="secondary" className="mt-4 w-full" />
+          <CopyLinkButton path={`/m/${id}`} shareTitle={meeting.title} className="mt-4 w-full" />
         </div>
 
         <section className="px-5 pt-7">
