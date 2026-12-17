@@ -12,7 +12,7 @@ export default defineConfig({
   reporter: [['list']],
   globalTeardown: './e2e/global-teardown.ts',
   use: {
-    baseURL: 'http://localhost:3000',
+    baseURL: 'http://localhost:3040',
     ...devices['iPhone 13'],
     browserName: 'chromium',
     locale: 'ko-KR',
@@ -21,7 +21,7 @@ export default defineConfig({
   },
   webServer: {
     command: 'pnpm dev',
-    url: 'http://localhost:3000/login',
+    url: 'http://localhost:3040/login',
     reuseExistingServer: true,
     timeout: 120_000,
   },
